@@ -1,0 +1,31 @@
+Nodes
+
+Employee (e.g., Alice, Bob, Charlie)
+Work Profile (e.g., Data Analyst, Project Manager, AI Engineer)
+Skill (e.g., SQL, Cloud Computing, Deep Learning)
+Training Module (e.g., “Data Analysis Basics,” “Cloud Computing Fundamentals”)
+Resource (e.g., YouTube video, documentation, MOOC link)
+Team/Project (optional, for group analysis)
+----------------------------------------------------------------------------------------------
+Edges (Relationships)
+
+Employee → hasProfile → Work Profile
+Employee → enrolledIn → Training Module 
+Employee → hasSkill → Skill
+Training Module → teaches → Skill
+Training Module → linkedResource → Resource
+Work Profile → requiresSkill → Skill
+Team → includes → Employee
+---------------------------------------------------------------------------------------
+Example Mock Data in Graph Form
+
+Alice → hasProfile → Data Analyst
+Data Analyst → requiresSkill → SQL
+Alice → enrolledIn → Cloud Computing Fundamentals
+Cloud Computing Fundamentals → teaches → Cloud Computing
+Cloud Computing Fundamentals → linkedResource → [YouTube: Cloud Basics]
+Charlie → hasProfile → AI Engineer
+AI Engineer → requiresSkill → Deep Learning
+Charlie → enrolledIn → AI Integration
+AI Integration → teaches → Machine Learning
+AI Integration → linkedResource → [Coursera: ML Foundations]

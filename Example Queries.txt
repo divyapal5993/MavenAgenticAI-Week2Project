@@ -1,0 +1,11 @@
+Example Queries Graph RAG Can Answer
+
+“Which employees lack skills required for their work profile?”
+
+“Suggest next training modules for Charlie based on his completed courses.”
+
+“Who in Project Alpha has cloud expertise?”
+
+“Show me resources linked to Kubernetes training.”
+
+“Find mentors for employees struggling with Data Analysis.”

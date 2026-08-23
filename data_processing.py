@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from pathlib import Path
 from typing import Tuple
 
 import pandas as pd
@@ -29,11 +30,9 @@ def _read_delimited(raw: bytes) -> pd.DataFrame:
     raise ValueError("The CSV file could not be decoded.") from last_error
 
 
-def load_training_file(uploaded_file) -> pd.DataFrame:
-    """Load CSV/XLS/XLSX and unpack comma-delimited data stored in one Excel cell."""
-    raw = uploaded_file.getvalue()
-    filename = uploaded_file.name.lower()
-
+def _load_training_bytes(raw: bytes, filename: str) -> pd.DataFrame:
+    """Load supported bytes and unpack comma-delimited data stored in one Excel cell."""
+    filename = filename.lower()
     if filename.endswith(".csv"):
         dataframe = _read_delimited(raw)
     elif filename.endswith((".xlsx", ".xls")):
@@ -52,6 +51,17 @@ def load_training_file(uploaded_file) -> pd.DataFrame:
 
     dataframe.columns = [str(column).strip() for column in dataframe.columns]
     return dataframe
+
+
+def load_training_file(uploaded_file) -> pd.DataFrame:
+    """Load an uploaded CSV/XLS/XLSX file."""
+    return _load_training_bytes(uploaded_file.getvalue(), uploaded_file.name)
+
+
+def load_training_path(path: str | Path) -> pd.DataFrame:
+    """Load a repository-local CSV/XLS/XLSX file."""
+    file_path = Path(path)
+    return _load_training_bytes(file_path.read_bytes(), file_path.name)
 
 
 def validate_and_clean(dataframe: pd.DataFrame) -> Tuple[pd.DataFrame, list[str]]:

@@ -1,8 +1,13 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import os
+from pathlib import Path
 
-from data_processing import STATUS_ORDER, employee_summary, load_training_file, validate_and_clean
+from data_processing import STATUS_ORDER, employee_summary, load_training_file, load_training_path, validate_and_clean
+from graph import build_training_graph
+from graph.graph_service import retrieve
+from rag import FALLBACK_MESSAGE, HuggingFaceIntentRouter, render_grounded_answer
 from recommendations import feedback, recommendations_for
 
 st.set_page_config(page_title="Professional Training Tracker", page_icon="🎓", layout="wide")
@@ -17,10 +22,46 @@ st.markdown("""
 st.title("Professional Training Tracker")
 st.caption("Track training performance, support employee development, and guide the next learning step.")
 
-if "training_data" not in st.session_state:
-    st.session_state.training_data = None
+BASE_DIR = Path(__file__).resolve().parent
 
-tab_upload, tab_dashboard, tab_learning = st.tabs(["1. Upload data", "2. Performance dashboard", "3. Learning recommendations"])
+
+def configured_secret(name: str, default: str = "") -> str:
+    value = os.getenv(name)
+    if value:
+        return value
+    try:
+        return str(st.secrets.get(name, default))
+    except FileNotFoundError:
+        return default
+
+
+def default_questions() -> list[str]:
+    path = BASE_DIR / "Example Queries.txt"
+    if not path.exists():
+        return []
+    questions = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip().strip("“”\"�")
+        if line and not line.lower().startswith("example queries"):
+            questions.append(line)
+    return questions
+
+
+if "training_data" not in st.session_state:
+    try:
+        default_raw = load_training_path(BASE_DIR / "Employee Training Tracker.xlsx")
+        st.session_state.training_data, _ = validate_and_clean(default_raw)
+    except Exception:
+        st.session_state.training_data = None
+if "chat_messages" not in st.session_state:
+    st.session_state.chat_messages = []
+
+tab_upload, tab_dashboard, tab_learning, tab_chat = st.tabs([
+    "1. Upload data",
+    "2. Performance dashboard",
+    "3. Learning recommendations",
+    "4. Training assistant",
+])
 
 with tab_upload:
     st.subheader("Import training records")
@@ -41,7 +82,7 @@ with tab_upload:
 
 data = st.session_state.training_data
 if data is None:
-    for tab in (tab_dashboard, tab_learning):
+    for tab in (tab_dashboard, tab_learning, tab_chat):
         with tab:
             st.info("Upload valid training data in the first tab to view this section.")
 else:
@@ -98,3 +139,53 @@ else:
                     st.markdown(f"**{title}**  \\n+{topic} · {reason}")
                 with right:
                     st.link_button("Watch lectures", link, use_container_width=True)
+
+    with tab_chat:
+        st.subheader("GraphRAG training assistant")
+        st.caption("Answers are retrieved from the local training graph. If the graph has no supporting evidence, the assistant will say so.")
+
+        graph = build_training_graph(data)
+        token = configured_secret("HF_TOKEN")
+        model = configured_secret("HF_CHAT_MODEL")
+        provider = configured_secret("HF_PROVIDER", "auto")
+
+        action_left, action_right = st.columns([5, 1])
+        with action_left:
+            st.markdown("**Try a question**")
+        with action_right:
+            if st.button("Clear chat", use_container_width=True):
+                st.session_state.chat_messages = []
+                st.rerun()
+
+        selected_question = None
+        questions = default_questions()
+        for index, question in enumerate(questions):
+            if st.button(question, key=f"default_question_{index}", use_container_width=True):
+                selected_question = question
+
+        if not token or not model:
+            st.info("To use the assistant, set HF_TOKEN and HF_CHAT_MODEL in .streamlit/secrets.toml or as environment variables.")
+
+        for message in st.session_state.chat_messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+        typed_question = st.chat_input("Ask about skills, training modules, teams, resources, or mentors")
+        question = selected_question or typed_question
+        if question:
+            st.session_state.chat_messages.append({"role": "user", "content": question})
+            with st.chat_message("user"):
+                st.markdown(question)
+
+            answer = FALLBACK_MESSAGE
+            if token and model:
+                try:
+                    router = HuggingFaceIntentRouter(token, model, provider)
+                    request = router.classify(question, st.session_state.chat_messages[:-1])
+                    answer = render_grounded_answer(retrieve(graph, request))
+                except Exception:
+                    answer = FALLBACK_MESSAGE
+
+            st.session_state.chat_messages.append({"role": "assistant", "content": answer})
+            with st.chat_message("assistant"):
+                st.markdown(answer)
