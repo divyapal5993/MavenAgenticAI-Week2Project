@@ -1,16 +1,16 @@
-from rag.intent_router import HuggingFaceIntentRouter
+from rag.intent_router import OllamaIntentRouter
 
 
 class FakeClient:
     def __init__(self, response):
         self.response = response
 
-    def complete(self, messages, max_tokens=250):
+    def complete(self, messages, response_schema):
         return self.response
 
 
 def router_with(response):
-    router = HuggingFaceIntentRouter.__new__(HuggingFaceIntentRouter)
+    router = OllamaIntentRouter.__new__(OllamaIntentRouter)
     router.client = FakeClient(response)
     return router
 

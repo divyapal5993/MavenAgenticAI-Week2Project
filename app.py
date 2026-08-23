@@ -7,7 +7,7 @@ from pathlib import Path
 from data_processing import STATUS_ORDER, employee_summary, load_training_file, load_training_path, validate_and_clean
 from graph import build_training_graph
 from graph.graph_service import retrieve
-from rag import FALLBACK_MESSAGE, HuggingFaceIntentRouter, render_grounded_answer
+from rag import OllamaClient, OllamaIntentRouter, render_grounded_answer
 from recommendations import feedback, recommendations_for
 
 st.set_page_config(page_title="Professional Training Tracker", page_icon="🎓", layout="wide")
@@ -45,6 +45,15 @@ def default_questions() -> list[str]:
         if line and not line.lower().startswith("example queries"):
             questions.append(line)
     return questions
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def ollama_status(model: str, base_url: str) -> tuple[bool, str]:
+    try:
+        OllamaClient(model, base_url).check_ready()
+        return True, ""
+    except Exception as error:
+        return False, str(error)
 
 
 if "training_data" not in st.session_state:
@@ -145,9 +154,8 @@ else:
         st.caption("Answers are retrieved from the local training graph. If the graph has no supporting evidence, the assistant will say so.")
 
         graph = build_training_graph(data)
-        token = configured_secret("HF_TOKEN")
-        model = configured_secret("HF_CHAT_MODEL")
-        provider = configured_secret("HF_PROVIDER", "auto")
+        ollama_url = configured_secret("OLLAMA_BASE_URL", "http://localhost:11434")
+        model = configured_secret("OLLAMA_MODEL", "qwen3:4b")
 
         action_left, action_right = st.columns([5, 1])
         with action_left:
@@ -163,8 +171,11 @@ else:
             if st.button(question, key=f"default_question_{index}", use_container_width=True):
                 selected_question = question
 
-        if not token or not model:
-            st.info("To use the assistant, set HF_TOKEN and HF_CHAT_MODEL in .streamlit/secrets.toml or as environment variables.")
+        ollama_ready, ollama_error = ollama_status(model, ollama_url)
+        if ollama_ready:
+            st.success(f"Local Ollama model ready: {model}")
+        else:
+            st.warning(ollama_error)
 
         for message in st.session_state.chat_messages:
             with st.chat_message(message["role"]):
@@ -177,14 +188,16 @@ else:
             with st.chat_message("user"):
                 st.markdown(question)
 
-            answer = FALLBACK_MESSAGE
-            if token and model:
+            if ollama_ready:
                 try:
-                    router = HuggingFaceIntentRouter(token, model, provider)
-                    request = router.classify(question, st.session_state.chat_messages[:-1])
-                    answer = render_grounded_answer(retrieve(graph, request))
-                except Exception:
-                    answer = FALLBACK_MESSAGE
+                    with st.spinner(f"Interpreting the question with local model {model}..."):
+                        router = OllamaIntentRouter(model, ollama_url)
+                        request = router.classify(question, st.session_state.chat_messages[:-1])
+                        answer = render_grounded_answer(retrieve(graph, request))
+                except Exception as error:
+                    answer = f"The local language model could not process this question: {error}"
+            else:
+                answer = ollama_error
 
             st.session_state.chat_messages.append({"role": "assistant", "content": answer})
             with st.chat_message("assistant"):

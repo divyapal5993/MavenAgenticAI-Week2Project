@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from .hf_client import HuggingFaceClient
+from .ollama_client import OllamaClient
 
 ALLOWED_INTENTS = {
     "missing_skills",
@@ -38,10 +38,27 @@ Allowed intents:
 Extract names exactly as the user writes them. Use recent conversation only to resolve references such as
 "that employee" or "that module". Never answer the question and never invent a missing entity."""
 
+INTENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "intent": {"type": "string", "enum": sorted(ALLOWED_INTENTS)},
+        "entities": {
+            "type": "object",
+            "properties": {
+                key: {"type": ["string", "null"]}
+                for key in ("employee", "team", "skill", "topic", "subject_type", "subject", "relationship")
+            },
+            "additionalProperties": False,
+        },
+    },
+    "required": ["intent", "entities"],
+    "additionalProperties": False,
+}
 
-class HuggingFaceIntentRouter:
-    def __init__(self, token: str, model: str, provider: str = "auto"):
-        self.client = HuggingFaceClient(token, model, provider)
+
+class OllamaIntentRouter:
+    def __init__(self, model: str, base_url: str = "http://localhost:11434"):
+        self.client = OllamaClient(model, base_url)
 
     def classify(self, question: str, history: list[dict] | None = None) -> dict:
         recent = (history or [])[-6:]
@@ -49,7 +66,7 @@ class HuggingFaceIntentRouter:
         user_content = f"Recent conversation:\n{conversation or '(none)'}\n\nCurrent question:\n{question}"
         raw = self.client.complete(
             [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user_content}],
-            max_tokens=180,
+            response_schema=INTENT_SCHEMA,
         )
         match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
         if not match:
